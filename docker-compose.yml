@@ -1,0 +1,104 @@
+services:
+  grafana:
+    image: docker.io/grafana/grafana-oss:12.0.1
+    container_name: grafana
+    ports:
+      - '3000'
+    volumes:
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+    networks:
+    - traefik-net
+    - default
+    environment:
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_INSTALL_PLUGINS: grafana-piechart-panel
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`grafana.indaws.cloud`)"
+      - "traefik.http.routers.grafana.service=grafana"
+      - "traefik.http.routers.grafana.middlewares=gzip,sslheader,hsts"
+      - "traefik.http.routers.grafana.tls.certresolver=tls-resolver"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+
+      # various middlewares
+      - "traefik.http.middlewares.gzip.compress=true"
+      - "traefik.http.middlewares.sslheader.headers.customrequestheaders.X-Forwarded-Proto=https"
+      - "traefik.http.middlewares.hsts.headers.stsSeconds=31536000"
+      - "traefik.http.middlewares.hsts.headers.stsIncludeSubdomains=true"
+      - "traefik.http.middlewares.hsts.headers.stsPreload=true"
+      - "traefik.http.middlewares.hsts.headers.forceSTSHeader=true"
+
+
+  prometheus:
+    image: docker.io/prom/prometheus:v3.4.0
+    container_name: prometheus
+    ports:
+      - '9090'
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yaml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.size=256MB'
+    volumes:
+      - ./prometheus/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+    networks:
+      - traefik-net
+      - default
+
+  node_exporter:
+    image: quay.io/prometheus/node-exporter:v1.9.1
+    container_name: node_exporter
+    ports:
+      - '9100'
+    command: "--path.rootfs=/host"
+    pid: host
+    restart: unless-stopped
+    volumes:
+      - /:/host:ro,rslave
+    networks:
+    - default
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    container_name: cadvisor
+    ports:
+      - '8080'
+    volumes:
+      - /:/rootfs:ro
+      - /run:/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg
+    privileged: true
+    restart: unless-stopped
+    networks:
+    - default
+
+  loki:
+    image: grafana/loki
+    container_name: loki
+    restart: unless-stopped
+    ports:
+      - '3100'
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - data_loki:/loki
+      - ./loki/config.yaml:/etc/loki/local-config.yaml
+    networks:
+    - default
+
+volumes:
+  grafana-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  data_loki:
+    driver: local
+
+networks:
+  traefik-net:
+    external: true
